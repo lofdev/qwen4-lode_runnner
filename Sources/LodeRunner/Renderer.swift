@@ -4,15 +4,17 @@ import MetalKit
 // MARK: - Input shared between the app layer and the render loop
 
 final class InputController {
-    var left = false
-    var right = false
-    var up = false
-    var down = false
-    var pendingDig = false
+    var left = false   // J
+    var right = false  // L
+    var up = false     // I (climbing)
+    var down = false   // K (climbing)
+    var pendingDigLeft = false  // U (edge-triggered)
+    var pendingDigRight = false // O (edge-triggered)
 
     func snapshotAndClear() -> InputState {
-        defer { pendingDig = false }
-        return InputState(left: left, right: right, up: up, down: down, digPressed: pendingDig)
+        defer { pendingDigLeft = false; pendingDigRight = false }
+        return InputState(left: left, right: right, up: up, down: down,
+                          digLeftPressed: pendingDigLeft, digRightPressed: pendingDigRight)
     }
 }
 
@@ -189,15 +191,28 @@ final class Renderer: NSObject, MTKViewDelegate {
                 }
             }
         }
-        // ropes & ladders (transparent layer)
+        // ladders (transparent layer)
         for r in 0..<g.rows {
             for c in firstCol...lastCol {
-                let t = g.tile(c, r)
-                if t == .rope {
-                    quad(Double(c), Double(r), 1, 1, 0.82, 0.66, 0.38, 1, 3)
-                } else if t == .ladder {
+                if g.tile(c, r) == .ladder {
                     quad(Double(c), Double(r), 1, 1, 0.85, 0.72, 0.45, 1, 4)
                 }
+            }
+        }
+
+        // ropes are horizontal bars only: merge each row's consecutive rope cells
+        // into ONE continuous pipe quad (never vertical strands), so a bar reads
+        // as a single horizontal pipe: passive support at body height that you
+        // walk across with J/L (falls crossing it are arrested).
+        for r in 0..<g.rows {
+            var c = firstCol
+            while c <= lastCol {
+                guard g.tile(c, r) == .rope else { c += 1; continue }
+                var end = c
+                while end + 1 < g.cols && g.tile(end + 1, r) == .rope { end += 1 }
+                let w = Double(end - c + 1)
+                quad(Double(c), Double(r), w, 1, 0.82, 0.66, 0.38, 1, 11)
+                c = end + 1
             }
         }
 
@@ -210,22 +225,23 @@ final class Renderer: NSObject, MTKViewDelegate {
             }
         }
 
-        // gold
-        for gld in g.golds where !gld.collected {
+        // gold (a piece a guard is carrying is not in the world — skip it)
+        for gld in g.golds where !gld.collected && gld.carriedBy == nil {
             let y = Double(gld.row) + gld.yOff
             quad(Double(gld.col) + 0.15, y + 0.2, 0.7, 0.75, 1, 1, 1, 1, 5)
         }
 
-        // guards (trapped ones get a desaturated tint)
+        // guards (trapped ones get a desaturated tint). Sprites are drawn fully
+        // inside their grid cell — an entity occupies exactly one cell.
         for gd in g.guards {
             let r: Float = gd.e.trapped ? 0.62 : 1.0
             let gg: Float = gd.e.trapped ? 0.68 : 1.0
             let b: Float = gd.e.trapped ? 0.80 : 1.0
-            quad(Double(gd.e.x) - 0.4, gd.e.y - 1.1, 0.8, 1.12, r, gg, b, 1, 7)
+            quad(Double(gd.e.x) - 0.36, gd.e.y - 0.94, 0.72, 0.94, r, gg, b, 1, 7)
         }
 
         // player
-        quad(Double(game.player.x) - 0.4, game.player.y - 1.1, 0.8, 1.12, 1, 1, 1, 1, 6)
+        quad(Double(game.player.x) - 0.36, game.player.y - 0.94, 0.72, 0.94, 1, 1, 1, 1, 6)
     }
 }
 
@@ -294,6 +310,13 @@ enum ShaderSource {
             if (d > 0.10) discard_fragment();
             col *= 0.8 + 0.35 * fract(uv.y * 16.0);
             col *= 1.0 - smoothstep(0.04, 0.10, d) * 0.5;
+            break;
+        }
+        case 11: { // horizontal bar / pipe (hand-over-hand rope)
+            float d = abs(uv.y - 0.5);
+            if (d > 0.13) discard_fragment();
+            col *= 0.82 + 0.30 * fract(uv.x * 8.0);          // grip bands along the run
+            col *= 1.0 - smoothstep(0.05, 0.13, d) * 0.45;   // rounded shading
             break;
         }
         case 4: { // ladder

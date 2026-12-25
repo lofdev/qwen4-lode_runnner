@@ -10,6 +10,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let input = InputController()
     private var renderer: Renderer!
 
+    // Retained so the App Nap opt-out stays active for the app's lifetime.
+    private var activityToken: NSObjectProtocol?
+
     // HUD
     private var hudLeft: NSTextField!
     private var hudRight: NSTextField!
@@ -18,11 +21,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastHUD = ""
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Opt out of App Nap. When the app is launched from a shell or sits in
+        // the background, macOS can pause MTKView's CVDisplayLink — which leaves
+        // a permanently blank window (no frames ever drawn). A game render loop
+        // should keep running regardless.
+        activityToken = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiated, .latencyCritical],
+            reason: "Lode Runner Metal render loop")
+
         guard let device = MTLCreateSystemDefaultDevice() else {
             fatalError("Metal is not available on this machine")
         }
 
-        let widthPts = 800.0, heightPts = 576.0 // 25 x 18 tiles at 32 pts
+        let widthPts = 896.0, heightPts = 512.0 // 28 x 16 tiles at 32 pts (no scrolling)
         let rect = NSRect(x: 0, y: 0, width: widthPts, height: heightPts)
 
         window = NSWindow(contentRect: rect,
@@ -45,7 +56,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupHUD(in: mtkView)
         setupKeys()
 
-        window.center()
+        // Place the window on the display the user is actually looking at:
+        // the one containing the mouse cursor. NSScreen.main can be a different
+        // — possibly asleep — display (e.g. when the menu bar lives on an
+        // external monitor), which would put the game somewhere invisible.
+        let mouse = NSEvent.mouseLocation
+        let targetScreen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) }
+            ?? NSScreen.main
+        if let vf = targetScreen?.visibleFrame {
+            window.setFrameOrigin(NSPoint(x: vf.midX - widthPts / 2,
+                                          y: vf.midY - heightPts / 2))
+        } else {
+            window.center()
+        }
         window.makeKeyAndOrderFront(nil)
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
@@ -88,7 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hintLabel = makeLabel(size: 12, color: NSColor(white: 0.85, alpha: 1), align: .center)
         hintLabel.frame = NSRect(x: view.bounds.width / 2 - 330, y: 8, width: 660, height: 24)
         hintLabel.autoresizingMask = [.minXMargin, .maxXMargin, .maxYMargin]
-        hintLabel.stringValue = "←→ move   ↑↓ climb ropes/ladders   SPACE dig   R restart level"
+        hintLabel.stringValue = "J/L move (ropes support you)   I climb up   K descend / drop through ropes   U dig down-left   O dig down-right   R restart"
 
         view.addSubview(hudLeft)
         view.addSubview(hudRight)
@@ -148,25 +171,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handleKey(_ event: NSEvent) {
-        let down = event.type == .keyDown
-        switch event.keyCode {
-        case 123: input.left = down   // left arrow
-        case 124: input.right = down  // right arrow
-        case 125: input.down = down   // down arrow
-        case 126: input.up = down     // up arrow
-        default:
-            if !down { return }
-            switch event.charactersIgnoringModifiers?.lowercased() {
-            case "a": input.left = true
-            case "d": input.right = true
-            case "w": input.up = true
-            case "s": input.down = true
+        guard let chars = event.charactersIgnoringModifiers?.lowercased() else { return }
+        if event.type == .keyDown {
+            switch chars {
+            case "j": input.left = true
+            case "l": input.right = true
+            case "i": input.up = true
+            case "k": input.down = true
+            case "u":
+                if !event.isARepeat { input.pendingDigLeft = true }
+            case "o":
+                if !event.isARepeat { input.pendingDigRight = true }
             case " ":
-                if game.state == .playing {
-                    input.pendingDig = true
-                } else {
-                    advanceOrRestart()
-                }
+                // space only confirms on the interstitial screens now (digging is U/O)
+                if game.state != .playing { advanceOrRestart() }
             case "\r":
                 advanceOrRestart()
             case "r":
@@ -174,9 +192,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     game.restartGame()
                 } else {
                     // restart the current level (also the escape hatch if you
-                    // ever dig yourself into an unclimbable pit)
+                    // ever end up somewhere unwinnable)
                     game.loadLevel(game.levelIndex)
                 }
+            default:
+                break
+            }
+        } else {
+            switch chars {
+            case "j": input.left = false
+            case "l": input.right = false
+            case "i": input.up = false
+            case "k": input.down = false
             default:
                 break
             }
