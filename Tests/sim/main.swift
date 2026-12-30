@@ -39,7 +39,7 @@ do {
 print("== Scenario B: diagonal dig creates a notch; falling in is a trap ==")
 do {
     let g = Game()
-    g.loadLevel(1) // flat mine level — mechanics fixture
+    g.loadLevel(10) // flat mine level — mechanics fixture
     for _ in 0..<10 { g.update(dt: 1.0 / 60.0, input: inp()) }
     let x0 = g.player.x
     let fc = Int(x0.rounded(.down))
@@ -62,7 +62,7 @@ do {
 print("== Scenario C: unoccupied notches heal back into dirt ==")
 do {
     let g = Game()
-    g.loadLevel(1) // flat mine level — mechanics fixture
+    g.loadLevel(10) // flat mine level — mechanics fixture
     for _ in 0..<10 { g.update(dt: 1.0 / 60.0, input: inp()) }
     let x0 = g.player.x
     let fc = Int(x0.rounded(.down))
@@ -77,7 +77,7 @@ do {
 print("== Scenario D: guard falls into a dug notch and is neutralized ==")
 do {
     let g = Game()
-    g.loadLevel(1) // flat mine level — mechanics fixture
+    g.loadLevel(10) // flat mine level — mechanics fixture
     var neutralizedFrame = -1
     for frame in 0..<(60 * 40) {
         let p = g.player
@@ -101,7 +101,7 @@ do {
 print("== Scenario E: full playthrough of the flat mine level to the exit ==")
 do {
     let g = Game()
-    g.loadLevel(1) // flat mine level — mechanics fixture
+    g.loadLevel(10) // flat mine level — mechanics fixture
     var digCooldown = 0
     var waitingForTrap = false
     var finished = false
@@ -150,7 +150,8 @@ do {
 print("== Scenario F: ladder climb ends standing on the ladder top (level 4) ==")
 do {
     let g = Game()
-    g.loadLevel(3) // GOLD RUN: floor y=11, shelf B row 8 cols 4..8, ladder col 9 rows 8..10
+    g.loadLevel(12) // GOLD RUN: floor y=11, shelf B row 8 cols 4..8, ladder col 9 rows 8..10
+    g.debugClearGuards() // player-mechanics test: no chasers interfering
     check(abs(g.player.y - SURFACE) < 0.01, "L4 player spawns on floor y=11 (y=\(fmt(g.player.y)))")
     var frames = 0
     while g.player.x < 9.3 && frames < 60 * 20 {
@@ -172,7 +173,7 @@ do {
 print("== Scenario G: rope IS support — walk across the shaft mouth with J/L alone ==")
 do {
     let g = Game()
-    g.loadLevel(2) // THE DEEP SHAFT: rope over the shaft mouth, row 10 cols 13-14
+    g.loadLevel(11) // THE DEEP SHAFT: rope over the shaft mouth, row 10 cols 13-14
     g.debugClearGuards()
     var maxY = 0.0
     var crossedMouth = false
@@ -190,7 +191,7 @@ do {
           "reached the far rim by walking alone (x=\(fmt(g.player.x)), y=\(fmt(g.player.y)))")
 
     // K over the OPEN column drops through the rope into the shaft — the only way down
-    g.loadLevel(2)
+    g.loadLevel(11)
     g.debugClearGuards()
     var dropped = false
     for _ in 0..<60 * 30 {
@@ -207,7 +208,7 @@ do {
     check(dropped, "K over the open column drops through the rope into the shaft (y=\(fmt(g.player.y)))")
 
     // K over the LADDER column climbs down it instead of dropping through
-    g.loadLevel(2)
+    g.loadLevel(11)
     g.debugClearGuards()
     var climbed = false
     for _ in 0..<60 * 30 {
@@ -227,7 +228,8 @@ do {
 print("== Scenario R: ladder tops are walkable ground; K descends on demand ==")
 do {
     let g = Game()
-    g.loadLevel(3) // GOLD RUN: shelf B row 8 cols 4..8, ladder col 9 rows 8..10
+    g.loadLevel(12) // GOLD RUN: shelf B row 8 cols 4..8, ladder col 9 rows 8..10
+    g.debugClearGuards() // player-mechanics test: no chasers interfering
     // climb up onto the shelf first (same route as scenario F)
     var frames = 0
     while g.player.x < 9.3 && frames < 60 * 20 {
@@ -261,7 +263,7 @@ do {
           "K descended the ladder to the floor (y=\(fmt(g.player.y)))")
 
     // and walking right off its far edge falls, exactly like any ledge
-    g.loadLevel(3)
+    g.loadLevel(12)
     g.debugClearGuards()
     frames = 0
     while g.player.x < 9.3 && frames < 60 * 20 {
@@ -283,7 +285,7 @@ do {
 print("== Scenario H: shaft climb-out both ways (level 3, no softlock) ==")
 do {
     let g = Game()
-    g.loadLevel(2) // THE DEEP SHAFT: shaft cols 13-14, ladder col 13 rows 11..14, floor y=11
+    g.loadLevel(11) // THE DEEP SHAFT: shaft cols 13-14, ladder col 13 rows 11..14, floor y=11
 
     // drop into the shaft through the rope over the open column — walking across
     // the mouth is safe now, so K is the only way down; falls are straight (no drift)
@@ -371,7 +373,7 @@ do {
 print("== Scenario J: gold stays put while supported ==")
 do {
     let g = Game()
-    g.loadLevel(1) // flat mine level — mechanics fixture
+    g.loadLevel(10) // flat mine level — mechanics fixture
     // mine level: gold at col 7 row 10 rests on the dirt floor row 11
     let before = g.golds.first(where: { $0.col == 7 })!
     check(before.row == 10 && before.yOff == 0, "gold starts resting at row 10")
@@ -383,7 +385,7 @@ do {
 print("== Scenario K: SPEC — healing ground kills a player standing in the hole ==")
 do {
     let g = Game()
-    g.loadLevel(1) // flat mine level — mechanics fixture
+    g.loadLevel(10) // flat mine level — mechanics fixture
     for _ in 0..<10 { g.update(dt: 1.0 / 60.0, input: inp()) }
     let livesBefore = g.lives
     let x0 = g.player.x
@@ -404,35 +406,41 @@ do {
           "level restarted from the beginning (x=\(fmt(g.player.x)), y=\(fmt(g.player.y)))")
 }
 
-print("== Scenario L: healing ground crushes a trapped guard ==")
+print("== Scenario L: healing ground crushes a trapped guard — S1 respawn near the top ==")
 do {
     let g = Game()
-    g.loadLevel(1) // flat mine level — mechanics fixture
-    var trappedOnce = false
-    var crushedFrame = -1
-    for frame in 0..<(60 * 45) {
-        let p = g.player
-        var i = inp()
-        let freeGuardNear = g.guards.contains(where: { !$0.e.trapped && abs($0.e.x - p.x) < 3.5 })
-        if freeGuardNear && p.onGround {
-            if let gd = g.guards.first(where: { !$0.e.trapped && abs($0.e.y - p.y) < 0.6 }) {
-                i = gd.e.x > p.x ? inp(digR: true) : inp(digL: true)
-            }
-        }
-        g.update(dt: 1.0 / 60.0, input: i)
-        if !trappedOnce && g.guards.contains(where: \.e.trapped) { trappedOnce = true }
-        if trappedOnce && crushedFrame < 0 && g.guards.isEmpty { crushedFrame = frame }
-        if crushedFrame >= 0 { break }
+    g.loadLevel(10) // flat mine level — mechanics fixture
+    g.debugClearGuards()
+    g.debugSetPlayer(x: 24.5, y: SURFACE)
+    g.debugDig(c: 10, r: 11) // this hole heals at t=5s
+    for _ in 0..<150 { g.update(dt: 1.0 / 60.0, input: inp()) } // wait to t=2.5s
+    let gi = g.debugAddGuard(x: 10.5, y: 9.0) // drops straight into the hole
+    var trappedFrame = -1
+    for frame in 0..<(60 * 6) {
+        g.update(dt: 1.0 / 60.0, input: inp())
+        if g.guards.contains(where: \.e.trapped) { trappedFrame = frame; break }
     }
-    check(trappedOnce, "guard got trapped in the notch")
-    check(crushedFrame >= 0,
-          "trapped guard was crushed when the ground healed (frame \(crushedFrame), guards left: \(g.guards.count))")
+    check(trappedFrame >= 0, "guard fell into the hole and got trapped")
+    // trapped at ~t=2.8s; its climb-out (S3, 3.5s later) would finish after the
+    // ground heals at t=5s — so it is crushed first, and S1: it reappears near
+    // the top of the screen instead of being removed
+    var respawnFrame = -1
+    for frame in 0..<(60 * 6) {
+        g.update(dt: 1.0 / 60.0, input: inp())
+        if !g.guards.isEmpty {
+            let e = g.guards[gi].e
+            if e.y < 7 && !e.trapped { respawnFrame = frame; break }
+        }
+    }
+    check(respawnFrame >= 0 && g.guards.count == 1,
+          "crushed by the healing ground, reappeared near the top (S1) — "
+          + "frame \(respawnFrame), guards: \(g.guards.count)")
 }
 
 print("== Scenario M: atomic occupancy — walk across an enemy filling a hole ==")
 do {
     let g = Game()
-    g.loadLevel(1) // flat mine level — mechanics fixture
+    g.loadLevel(10) // flat mine level — mechanics fixture
     for _ in 0..<10 { g.update(dt: 1.0 / 60.0, input: inp()) }
     let fc = Int(g.player.x.rounded(.down)) // player column; the notch goes to fc+1
     g.debugDig(c: fc + 1, r: 11)
@@ -461,10 +469,11 @@ do {
 print("== Scenario N: atomic stacking — a second guard lands on the first's head ==")
 do {
     let g = Game()
-    g.loadLevel(1) // flat mine level — mechanics fixture
+    g.loadLevel(10) // flat mine level — mechanics fixture
     for _ in 0..<10 { g.update(dt: 1.0 / 60.0, input: inp()) }
     let fc = Int(g.player.x.rounded(.down))
     g.debugDig(c: fc + 1, r: 11)
+    g.debugSetPlayer(x: 24.5, y: SURFACE) // far away: the stacked guard will chase
     _ = g.debugAddGuard(x: Double(fc + 1) + 0.5, y: 12) // fills (fc+1, 11)
     for _ in 0..<30 { g.update(dt: 1.0 / 60.0, input: inp()) }
 
@@ -494,7 +503,7 @@ do {
 print("== Scenario O: falls are perfectly straight down (no mid-air drift) ==")
 do {
     let g = Game()
-    g.loadLevel(2) // THE DEEP SHAFT: K through the rope at col 14 is the only way down
+    g.loadLevel(11) // THE DEEP SHAFT: K through the rope at col 14 is the only way down
     var fallX: Double? = nil
     var frames = 0
     var dropping = false
@@ -520,7 +529,7 @@ do {
 
     // guards obey the same rule: drop one down an empty column (col 8 — no rope
     // overhead) and watch its x
-    g.loadLevel(2)
+    g.loadLevel(11)
     let gi = g.debugAddGuard(x: 8.5, y: 6)
     var guardDrift = 0.0
     for _ in 0..<240 {
@@ -533,15 +542,16 @@ do {
           "guard fell straight down too (max airborne drift=\(fmt(guardDrift)))")
 }
 
-print("== Scenario P: a trapped guard drops carried gold right above its head ==")
+print("== Scenario P: a trapped guard drops carried gold right above its head (A3) ==")
 do {
     let g = Game()
-    g.loadLevel(1) // flat mine level — mechanics fixture
+    g.loadLevel(10) // flat mine level — mechanics fixture
+    g.debugClearGuards() // deterministic: only the carrying guard
     for _ in 0..<10 { g.update(dt: 1.0 / 60.0, input: inp()) }
     let fc = Int(g.player.x.rounded(.down)) // ~2; the hole goes at fc+3
     g.debugDig(c: fc + 3, r: 11)
-    _ = g.debugAddGuard(x: Double(fc + 1) + 0.5, y: SURFACE, carrying: true)
-    // the guard walks right into the hole; stay well inside the 5s heal window
+    g.debugSetPlayer(x: 8.5, y: SURFACE) // parked beyond the hole
+    _ = g.debugAddGuard(x: Double(fc + 3) + 0.5, y: 9.0, carrying: true) // drops in
     var released = false
     for _ in 0..<120 {
         g.update(dt: 1.0 / 60.0, input: inp())
@@ -554,10 +564,8 @@ do {
     }
     check(released, "carrying guard fell in and dropped its gold in the cell directly above it")
 
-    // walk right across the trapped guard's head and collect the released gold
-    // (short burst — just far enough to cross the hole; the level's own patrolling
-    //  guard is still out there and contact would reset the level)
-    for _ in 0..<150 { g.update(dt: 1.0 / 60.0, input: inp(r: true)) }
+    // walk LEFT across the trapped guard's head and collect the released gold
+    for _ in 0..<150 { g.update(dt: 1.0 / 60.0, input: inp(l: true)) }
     check(g.collectedCount >= 1,
           "player collected the released gold by walking over it (got \(g.collectedCount))")
 }
@@ -565,16 +573,23 @@ do {
 print("== Scenario Q: crushing a carrying guard drops its gold onto the healed ground ==")
 do {
     let g = Game()
-    g.loadLevel(1) // flat mine level — mechanics fixture
+    g.loadLevel(10) // flat mine level — mechanics fixture
     for _ in 0..<10 { g.update(dt: 1.0 / 60.0, input: inp()) }
     let fc = Int(g.player.x.rounded(.down)) // ~2; the hole goes at fc+3
     g.debugDig(c: fc + 3, r: 11)
     let gi = g.debugAddGuard(x: Double(fc + 3) + 0.5, y: 12, carrying: true) // stands inside the hole
     let carrierID = g.guards[gi].id
-    for _ in 0..<Int((Game.healDelay + 2.0) * 60) { g.update(dt: 1.0 / 60.0, input: inp()) }
+    // catch the respawn the moment it happens (the guard then falls back down,
+    // so y must be sampled at the respawn frame, not seconds later)
+    var respawnY = -1.0
+    for _ in 0..<Int((Game.healDelay + 2.0) * 60) {
+        g.update(dt: 1.0 / 60.0, input: inp())
+        if let ci = g.guards.firstIndex(where: { $0.id == carrierID }),
+           g.guards[ci].e.y < 7 { respawnY = g.guards[ci].e.y; break }
+    }
     check(g.tile(fc + 3, 11) == .dirt, "the hole healed back into dirt (the guard inside was crushed)")
-    check(!g.guards.contains(where: { $0.id == carrierID }),
-          "carrying guard was removed from play when the ground healed")
+    check(respawnY >= 0,
+          "crushed guard reappeared near the top (S1) instead of being removed (y=\(fmt(respawnY)))")
     check(g.golds.contains(where: { $0.col == fc + 3 && $0.row == 10
                                     && $0.carriedBy == nil && !$0.collected }),
           "its gold was released onto the ground directly above where it stood")
@@ -583,7 +598,7 @@ do {
 print("== Scenario S: level 3 is geometrically completable end to end ==")
 do {
     let g = Game()
-    g.loadLevel(2) // THE DEEP SHAFT — guards cleared so the route is deterministic
+    g.loadLevel(11) // THE DEEP SHAFT — guards cleared so the route is deterministic
     g.debugClearGuards()
     var phase = 0
     var frames = 0
@@ -641,7 +656,7 @@ do {
 print("== Scenario T: level-6 rope — walk across with J/L; K drops straight down ==")
 do {
     let g = Game()
-    g.loadLevel(5) // FINAL HAUL: rope over the shaft mouth (row 10, cols 9-10)
+    g.loadLevel(13) // FINAL HAUL: rope over the shaft mouth (row 10, cols 9-10)
     g.debugClearGuards()
     var maxY = 0.0
     for _ in 0..<60 * 30 {
@@ -654,7 +669,7 @@ do {
     check(maxY < SURFACE + 0.1, "never fell while crossing (max y=\(fmt(maxY)))")
 
     // K over the open column (col 10) drops straight down — zero horizontal drift
-    g.loadLevel(5)
+    g.loadLevel(13)
     g.debugClearGuards()
     var dropping = false
     var dropX = 0.0
@@ -679,7 +694,7 @@ do {
 print("== Scenario U: climbing up a ladder ends STANDING ON its top — no sideways teleport ==")
 do {
     let g = Game()
-    g.loadLevel(2) // THE DEEP SHAFT: shaft ladder col 13 rows 11..14, rope over the mouth
+    g.loadLevel(11) // THE DEEP SHAFT: shaft ladder col 13 rows 11..14, rope over the mouth
     g.debugClearGuards()
     // drop into the shaft through the rope over the open column (walking across
     // the mouth is safe now), then walk left to the ladder column and climb up
@@ -719,7 +734,7 @@ do {
 
     // same rule on level 4: climbing col 9 must end on the ladder top (x in [9,10)),
     // not snapped sideways onto the shelf
-    g.loadLevel(3)
+    g.loadLevel(12)
     g.debugClearGuards()
     frames = 0
     while g.player.x < 9.3 && frames < 60 * 20 {
@@ -736,7 +751,7 @@ do {
 print("== Scenario V: falls crossing a rope are arrested — player or guard ==")
 do {
     let g = Game()
-    g.loadLevel(2) // THE DEEP SHAFT: rope at row 10 cols 13-14; open column 14 below
+    g.loadLevel(11) // THE DEEP SHAFT: rope at row 10 cols 13-14; open column 14 below
     g.debugClearGuards()
     // drop a guard from above the rope line into the open column: its fall path
     // crosses the rope cell, so the fall must arrest there (Rule 1, positional)
@@ -753,7 +768,7 @@ do {
 
     // holding a direction while standing on a ladder top must never freeze the
     // player: I+left from the L4 ladder top has to walk off / move, not hang in mid-climb
-    g.loadLevel(3)
+    g.loadLevel(12)
     g.debugClearGuards()
     var frames = 0
     while g.player.x < 9.3 && frames < 60 * 20 {
@@ -776,7 +791,7 @@ print("== Scenario W: ladder side-steps follow the universal rule (open -> move,
 do {
     // (a) L4 col-9 ladder: mid-climb, step RIGHT into open space -> fall straight down
     let g = Game()
-    g.loadLevel(3) // GOLD RUN: ladder col 9 rows 8..10; floor y=11; col 10 is open air
+    g.loadLevel(12) // GOLD RUN: ladder col 9 rows 8..10; floor y=11; col 10 is open air
     g.debugClearGuards()
     var frames = 0
     while g.player.x < 9.3 && frames < 60 * 20 {
@@ -802,11 +817,12 @@ do {
     }
     check(!g.player.climbing && g.player.onGround && abs(g.player.y - SURFACE) < 0.1,
           "stepped off into open space and fell to the floor (y=\(fmt(g.player.y)))")
-    check(abs(g.player.x - 10.5) < 0.1, "landed in the stepped-into column (x=\(fmt(g.player.x)))")
+    check(g.player.x >= 10.0 && g.player.x < 11.0,
+          "landed in the stepped-into column (x=\(fmt(g.player.x)))")
     check(drift < 0.001, "the fall was perfectly straight down (drift=\(fmt(drift)))")
 
     // (b) L3 shaft ladder: mid-climb, step LEFT into a wall -> the climb continues
-    g.loadLevel(2) // THE DEEP SHAFT: ladder col 13; dirt wall at col 12
+    g.loadLevel(11) // THE DEEP SHAFT: ladder col 13; dirt wall at col 12
     g.debugClearGuards()
     frames = 0
     var dropping = false
@@ -836,22 +852,34 @@ do {
     check(g.player.climbing && abs(g.player.x - xWall) < 0.001,
           "a wall blocks the side-step — still climbing, unmoved (x=\(fmt(g.player.x)))")
 
-    // (c) a climber guard levels with the player and steps off into open space -> falls
-    g.loadLevel(2)
+    // (c) S2 -> S3: a trapped guard waits in the hole, then climbs out over
+    // the rim and stands on the surface beside it — no longer trapped
+    g.loadLevel(10)
     g.debugClearGuards()
-    _ = g.debugAddGuard(x: 13.5, y: 15.0, kind: .climber) // shaft bottom, ladder column
-    g.debugSetPlayer(x: 16.0, y: SURFACE)                  // player waits on the right rim
-    var guardFell = false
-    for _ in 0..<60 * 20 {
+    g.debugSetPlayer(x: 24.5, y: SURFACE)
+    g.debugDig(c: 10, r: 11)                 // notch; the guard's chase route crosses it
+    _ = g.debugAddGuard(x: 8.5, y: SURFACE)  // walks right toward the player
+    var trappedFrame = -1
+    for frame in 0..<(60 * 8) {
         g.update(dt: 1.0 / 60.0, input: inp())
-        let ge = g.guards[0].e
-        if !ge.climbing && !ge.onGround && ge.y > SURFACE + 1 { guardFell = true }
-        if guardFell && ge.onGround && ge.y > 14.5 { break }
+        if g.guards[0].e.trapped { trappedFrame = frame; break }
     }
-    let ge = g.guards[0].e
-    check(guardFell, "guard stepped off the ladder into open space and fell (y=\(fmt(ge.y)))")
-    check(ge.onGround && abs(ge.x - 14.5) < 0.1 && ge.y > 14.5,
-          "guard landed straight down in the gap column (x=\(fmt(ge.x)), y=\(fmt(ge.y)))")
+    check(trappedFrame >= 0, "guard fell into the notch — trapped (S2)")
+    // wait out the trapped delay + the climb-out: the guard ends up on the
+    // surface beside the hole, no longer trapped
+    var outFrame = -1
+    for frame in 0..<(60 * 12) {
+        g.update(dt: 1.0 / 60.0, input: inp())
+        let e = g.guards[0].e
+        if !e.trapped && e.onGround && abs(e.y - SURFACE) < 0.05 { outFrame = frame; break }
+    }
+    check(outFrame >= 0,
+          "guard waited in the hole, then climbed out over the rim (S3)")
+    if outFrame >= 0 {
+        let e = g.guards[0].e
+        check(e.x >= 11.0 && e.x < 12.0 || e.x >= 9.0 && e.x < 10.0,
+              "climb-out ended beside the hole on the surface (x=\(fmt(e.x)))")
+    }
 }
 
 print("== Scenario X: the classic level-1 layout loads and its routes work ==")
@@ -890,6 +918,123 @@ do {
     }
     check(g.collectedCount >= 1,
           "collected the platform gold by walking over it (got \(g.collectedCount))")
+}
+
+print("== Scenario Y: a guard in a single dug hole stays trapped — it never climbs out over the rim ==")
+do {
+    let g = Game()
+    g.loadLevel(10) // flat mine level — mechanics fixture
+    g.debugClearGuards()
+    g.debugSetPlayer(x: 24.5, y: SURFACE) // parked far away, out of the way
+    g.debugDig(c: 10, r: 11)              // one-cell notch in the floor
+    let gi = g.debugAddGuard(x: 8.5, y: SURFACE) // patrols right, into the notch
+
+    var trappedFrame = -1
+    for frame in 0..<(60 * 8) {
+        g.update(dt: 1.0 / 60.0, input: inp())
+        if g.guards.contains(where: { $0.e.trapped }) { trappedFrame = frame; break }
+    }
+    check(trappedFrame >= 0, "guard fell into the notch and got trapped")
+    if trappedFrame >= 0 {
+        check(abs(g.guards[gi].e.y - (SURFACE + 1)) < 0.05,
+              "landed inside the hole (y=\(fmt(g.guards[gi].e.y)))")
+        // three seconds inside the hole (the S2 wait is 3.5s): still trapped,
+        // no early climb-out, no drift. The eventual S3 climb-out is covered
+        // by scenario W(c).
+        for _ in 0..<180 { g.update(dt: 1.0 / 60.0, input: inp()) }
+        check(g.guards.count == 1 && g.guards[gi].e.trapped
+              && abs(g.guards[gi].e.y - (SURFACE + 1)) < 0.05,
+              "three seconds later: still trapped in the hole, motionless")
+    }
+}
+
+print("== Scenario Z: a guard falls through a chain of holes and traps where it lands ==")
+do {
+    let g = Game()
+    g.loadLevel(10) // flat mine level — mechanics fixture
+    g.debugClearGuards()
+    g.debugSetPlayer(x: 24.5, y: SURFACE)
+    g.debugDig(c: 10, r: 11)
+    g.debugDig(c: 10, r: 12)
+    g.debugDig(c: 10, r: 13) // connected shaft; row 14 is still dirt
+    let gi = g.debugAddGuard(x: 8.5, y: SURFACE)
+
+    var trappedFrame = -1
+    for frame in 0..<(60 * 8) {
+        g.update(dt: 1.0 / 60.0, input: inp())
+        if g.guards.contains(where: { $0.e.trapped }) { trappedFrame = frame; break }
+    }
+    check(trappedFrame >= 0, "guard fell into the shaft and got trapped")
+    if trappedFrame >= 0 && gi < g.guards.count {
+        check(abs(g.guards[gi].e.y - 14.0) < 0.05,
+              "fell the full depth to the bottom of the shaft, not the first hole "
+              + "(y=\(fmt(g.guards[gi].e.y)), expected 14.00)")
+    }
+}
+
+print("== Scenario Y2: a guard falling into a dug hole is caught — it never drops out the bottom ==")
+do {
+    let g = Game() // GALACTIC COMMANDO — row-13 platform (cols 5-10) over open row 14
+    g.debugClearGuards()
+    g.debugSetPlayer(x: 25.5, y: 15) // parked far right, out of the way
+    g.debugDig(c: 8, r: 13)          // notch in the platform; row 14 below is open air
+    let gi = g.debugAddGuard(x: 8.5, y: 11.0) // dropped onto the notch from above
+
+    var trappedFrame = -1
+    for frame in 0..<(60 * 25) {
+        g.update(dt: 1.0 / 60.0, input: inp())
+        if g.guards.count > gi && g.guards[gi].e.trapped { trappedFrame = frame; break }
+    }
+    check(trappedFrame >= 0, "guard fell into the platform notch and got caught in it")
+    if trappedFrame >= 0 {
+        check(abs(g.guards[gi].e.y - 14) < 0.05,
+              "stopped INSIDE the hole, not on the floor below "
+              + "(y=\(fmt(g.guards[gi].e.y)), expected 14.00)")
+        // and it stays caught: two more seconds, still in the hole
+        for _ in 0..<120 { g.update(dt: 1.0 / 60.0, input: inp()) }
+        check(g.guards[gi].e.trapped && abs(g.guards[gi].e.y - 14) < 0.05,
+              "still caught in the hole two seconds later")
+    }
+}
+
+print("== Scenario AA: ladders are ordinary cells — grabbing centers, climbing never drifts sideways ==")
+do {
+    let g = Game() // GALACTIC COMMANDO — col-4 ladder up to the row-13 platform
+    g.debugClearGuards()
+    // walk LEFT to the ladder (spawn is col 14) and stop deliberately
+    // OFF-center (near the right edge of col 4), the position that used to
+    // cause sideways jumps on step-off
+    var frames = 0
+    while g.player.x > 4.85 && frames < 60 * 20 {
+        g.update(dt: 1.0 / 60.0, input: inp(l: true)); frames += 1
+    }
+    check(g.player.x >= 4.7 && g.player.x <= 4.85,
+          "parked off-center on the ladder column (x=\(fmt(g.player.x)))")
+    // grab with I: the body keeps its exact x — grabbing must never slide
+    // the player sideways
+    let xGrab = g.player.x
+    g.update(dt: 1.0 / 60.0, input: inp(u: true))
+    check(g.player.climbing && abs(g.player.x - xGrab) < 0.001,
+          "grab keeps the body exactly where it was (x=\(fmt(g.player.x)))")
+    // climb to the top: x must stay inside the ladder column the whole way
+    var drifted = false
+    for _ in 0..<240 {
+        g.update(dt: 1.0 / 60.0, input: inp(u: true))
+        if g.player.climbing && (g.player.x < 4.0 || g.player.x >= 5.0) { drifted = true }
+        if !g.player.climbing && g.player.onGround { break }
+    }
+    check(!drifted, "no sideways drift at any point during the climb")
+    check(g.player.onGround && !g.player.climbing
+          && abs(g.player.y - 13) < 0.05 && g.player.x >= 4.0 && g.player.x < 5.0,
+          "climb ends standing ON the ladder top in its own column "
+          + "(x=\(fmt(g.player.x)), y=\(fmt(g.player.y)))")
+    // and stepping off with L onto the platform (cols 5-10) is a plain
+    // one-cell move with no fall and no jump
+    let xBefore = g.player.x
+    for _ in 0..<12 { g.update(dt: 1.0 / 60.0, input: inp(r: true)) }
+    check(g.player.x >= 5.0 && g.player.x < 6.0 && g.player.onGround,
+          "stepped off the ladder top exactly one cell, still supported "
+          + "(moved \(fmt(g.player.x - xBefore)) cells)")
 }
 
 print()

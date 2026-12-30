@@ -54,6 +54,10 @@ struct Guard {
     var dir: Double = 1
     let id = UUID()          // stable identity for carried-gold tracking
     var carriesGold = false  // true while a gold piece rides with this guard
+    var trappedTimer: Double = 0 // S2: seconds left waiting in the hole
+    var stepX: Double? = nil     // S5: current step target (cell-center x)
+    var stepY: Double? = nil     // S5: current step target (feet y)
+    var stepClimbing = false     // S3: rising out of a hole
 }
 
 // MARK: - Input
@@ -86,6 +90,8 @@ enum GameState {
 final class Game {
     /// Seconds a dug cell takes to heal back into solid dirt.
     static let healDelay = 5.0
+    /// S2: seconds a trapped guard waits in the hole before climbing out (S3).
+    static let trappedDelay = 3.5
 
     private(set) var cols = levelWidth
     private(set) var rows = levelHeight
@@ -142,6 +148,7 @@ final class Game {
                 case "H": setTile(.ladder, c, r)
                 case "*": golds.append(Gold(col: c, row: r))
                 case "E": exitCol = c; exitRow = r
+                case "X": setTile(.ladder, c, r); exitCol = c; exitRow = r
                 case "P": spawnX = Double(c) + 0.5; spawnY = Double(r) + 1
                 case "1": guards.append(Guard(e: Entity(x: Double(c) + 0.5, y: Double(r) + 1), kind: .walker))
                 case "2": guards.append(Guard(e: Entity(x: Double(c) + 0.5, y: Double(r) + 1), kind: .climber))
@@ -314,19 +321,6 @@ final class Game {
             e.fallStart = nil // resting on ground: reset fall tracking
         } else if e.fallStart == nil {
             e.fallStart = startY // first airborne frame: remember the takeoff height
-            // Just left the ground. If we're dropping into a hole/shaft whose
-            // walls would clip our body (we straddle an adjacent solid column
-            // at the row we're entering), nudge toward the fall column's center
-            // so we fall in cleanly instead of getting wedged in the corner.
-            let col = Int(e.x.rounded(.down))
-            let enterRow = Int((e.y + 0.02).rounded(.down))
-            let bodyL = e.x - Entity.w / 2
-            let bodyR = e.x + Entity.w / 2
-            if solid(col - 1, enterRow), bodyL < Double(col) {
-                e.x = Double(col) + 0.5
-            } else if solid(col + 1, enterRow), bodyR > Double(col) + 1 {
-                e.x = Double(col) + 0.5
-            }
         }
         e.vy = min(e.vy + 26 * dt, 14)
         let ny = e.y + e.vy * dt
@@ -407,7 +401,7 @@ final class Game {
             let sideDir = input.right ? 1.0 : (input.left ? -1.0 : 0.0)
             _ = updateClimb(&e, dt: dt, speed: 3.4,
                             wantUp: input.up, wantDown: input.down,
-                            sideDir: sideDir, preferDir: sideDir)
+                            sideDir: sideDir)
         } else {
             var moveDir = 0.0
             if input.left { moveDir -= 1; e.facing = -1 }
@@ -427,12 +421,16 @@ final class Game {
                     // re-grab an empty climb (that would freeze the player)
                     e.climbing = true
                     e.vy = 0
+                    e.onGround = false // hanging on a ladder is not standing
+                    // no repositioning: the body keeps its exact x — grabbing a
+                    // ladder must never slide the player sideways
                 } else if input.down
                     && (climbable(fc, fr) || climbable(fc, fr - 1)
                         // standing ON a ladder top: K grabs the ladder below you
                         || climbable(fc, Int(e.y.rounded(.down)))) {
                     e.climbing = true
                     e.vy = 0
+                    e.onGround = false // hanging on a ladder is not standing
                 } else if input.down && ropeRowUnderBody(e) != nil
                     && !climbable(fc, Self.rowBelowFeet(e.y))
                     && !solid(fc, Self.rowBelowFeet(e.y)) {
@@ -454,7 +452,51 @@ final class Game {
         // body would otherwise flicker "trapped" mid-air and freeze controls)
         e.trapped = !e.climbing && e.onGround && isPitBound(e: e)
 
+        // never resolve a trapped body out of its own pit
+        if !e.trapped { resolveBodyOverlap(&e, dt: dt) }
         player = e
+    }
+
+    /// A fall alongside a wall face can leave the body rect overlapping a solid
+    /// column (falls are perfectly vertical — there is no steering). Slide the
+    /// body out of the overlap at a capped rate: a few pixels per frame, never
+    /// a teleport. Without this the body could come to rest wedged against a
+    /// wall with no legal move; with it, the escape is smooth and invisible.
+    private func resolveBodyOverlap(_ e: inout Entity, dt: Double) {
+        guard rectBlocked(x: e.x, yFeet: e.y) else { return }
+        let topRow = Int((e.y - Entity.h + 0.02).rounded(.down))
+        let botRow = Int((e.y - 0.02).rounded(.down))
+        guard topRow <= botRow else { return }
+        let col = Int(e.x.rounded(.down))
+        let leftCol = Int((e.x - Entity.w / 2 + 0.02).rounded(.down))
+        let rightCol = Int((e.x + Entity.w / 2 - 0.02).rounded(.down))
+        var leftSolid = false, rightSolid = false
+        for r in topRow...botRow where r >= 0 && r < rows {
+            if leftCol < col && solid(leftCol, r) { leftSolid = true }
+            if rightCol > col && solid(rightCol, r) { rightSolid = true }
+        }
+        // push away from whichever wall is overlapping (both -> prefer the side
+        // with more room, i.e. the non-walled neighbor)
+        var dir = 0.0
+        if leftSolid && !rightSolid { dir = 1 }
+        else if rightSolid && !leftSolid { dir = -1 }
+        else if leftSolid && rightSolid { dir = e.x >= Double(col) + 0.5 ? 1 : -1 }
+        guard dir != 0 else { return }
+        // Find the nearest CLEAR resting spot in the push direction (within one
+        // cell). The sweep between here and there may pass through still-
+        // blocked positions; on a grid only resting spots matter, so slide
+        // toward the clear spot at a capped rate instead of stopping at the
+        // first blocked intermediate step.
+        var target: Double? = nil
+        var d = 0.02
+        while d <= 1.0 {
+            if !rectBlocked(x: e.x + dir * d, yFeet: e.y) { target = e.x + dir * d; break }
+            d += 0.02
+        }
+        guard let tgt = target else { return }
+        let delta = tgt - e.x
+        let rate = 6.0 * dt
+        e.x += abs(delta) <= rate ? delta : dir * rate
     }
 
     // MARK: - Climbing (shared by player & guards)
@@ -467,12 +509,13 @@ final class Game {
     ///  - descending onto solid floor: detach and stand
     ///  - running out of climbable cells (top/bottom): stand on whatever supports
     ///    you directly below (the ladder top — it behaves exactly like a brick edge);
-    ///    if nothing supports you, snap onto a nearby ledge when one is within reach
-    ///    (direction-aware so shafts can be exited both ways), otherwise free-fall.
+    ///    if nothing supports you, detach and fall straight down (Rule 2).
+    ///    The climb never moves the entity sideways on its own: positional changes
+    ///    come from the player's input alone.
     @discardableResult
     private func updateClimb(_ e: inout Entity, dt: Double, speed: Double,
                              wantUp: Bool, wantDown: Bool,
-                             sideDir: Double, preferDir: Double) -> Bool {
+                             sideDir: Double) -> Bool {
         let fc = Int(e.x.rounded(.down))
         e.vy = 0
         if wantUp { e.y -= speed * dt }
@@ -492,18 +535,22 @@ final class Game {
             // below your feet — normally the topmost ladder cell itself — just
             // stand on it: a ladder top behaves exactly like the edge of a brick,
             // walk across and off at will, never teleport sideways off it.
-            // The +0.1 tolerance covers one frame of climb movement (~0.06): the
-            // detach fires the instant the feet cross above the ladder's top edge,
-            // so the feet can be a hair short of the boundary when we get here.
-            let br = Int((e.y + 0.1).rounded(.down))
-            if (climbable(fc, br) || solid(fc, br))
-                && !rectBlocked(x: e.x, yFeet: Double(br)) {
-                e.y = Double(br)
-                e.vy = 0
-                e.onGround = true
-                return false
+            // Scan the foot row and the one below so a frame-timing overshoot
+            // past the ladder's top edge still settles onto it (vertical settle
+            // only — the climb never moves the entity sideways).
+            let startRow = Int(e.y.rounded(.down))
+            for br in startRow...(startRow + 1) where br >= 0 && br < rows {
+                if (climbable(fc, br) || solid(fc, br))
+                    && !rectBlocked(x: e.x, yFeet: Double(br)) {
+                    e.y = Double(br)
+                    e.vy = 0
+                    e.onGround = true
+                    return false
+                }
             }
-            trySnapOff(&e, preferDir: preferDir)
+            // Nothing below in this column — Rule 2: detach and fall straight
+            // down. No ledge snapping: the game never moves you toward a ledge
+            // you did not choose.
             return false
         }
 
@@ -514,13 +561,14 @@ final class Game {
             // that space has no support, Rule 2 takes over on the next frame and
             // you fall straight down from there (no mid-air steering). A wall in
             // the way simply blocks the move — the climb continues.
-            let dc = fc + (sideDir > 0 ? 1 : -1)
-            if !rectBlocked(x: Double(dc) + 0.5, yFeet: e.y) {
-                e.climbing = false
-                e.x = Double(dc) + 0.5 // atomic: one body per cell
-                e.vy = 0
-                e.onGround = false
-                return false
+            // Step off with the same continuous movement as walking — no
+            // teleport. A wall in the way simply blocks the move; the moment the
+            // body's center crosses into the next column, the detach check above
+            // ends the climb (that is exactly how walking off a brick edge
+            // behaves: unsupported -> fall straight down from there).
+            let nx = e.x + sideDir * 5.2 * dt
+            if !rectBlocked(x: nx, yFeet: e.y) {
+                e.x = nx
             }
             return true
         }
@@ -538,43 +586,6 @@ final class Game {
         }
 
         return true
-    }
-
-    /// Finds the nearest standable spot within reach of the feet, preferring
-    /// `preferDir`. Returns nil if there is none.
-    private func findSnapOff(feetY: Double, col: Int, preferDir: Double) -> (x: Double, y: Double)? {
-        var bestScore = Double.greatestFiniteMagnitude
-        var bestX = 0.0, bestY = 0.0
-        var found = false
-        for dc in -2...2 {
-            let c2 = col + dc
-            for r in (Int(feetY) - 1)...(Int(feetY) + 2) where r >= 0 && r < rows {
-                guard solid(c2, r) else { continue }
-                let fy = Double(r)
-                guard fy - feetY >= -0.6, fy - feetY <= 1.6 else { continue }
-                guard !rectBlocked(x: Double(c2) + 0.5, yFeet: fy) else { continue }
-                var score = abs(fy - feetY) * 2.0 + abs(Double(dc)) * 0.3
-                if preferDir != 0 && Double(dc) * preferDir < 0 { score += 3.0 }
-                if score < bestScore {
-                    bestScore = score
-                    bestX = Double(c2) + 0.5
-                    bestY = fy
-                    found = true
-                }
-            }
-        }
-        return found ? (bestX, bestY) : nil
-    }
-
-    /// After leaving a climb, place the entity on the nearest standable ground.
-    private func trySnapOff(_ e: inout Entity, preferDir: Double) {
-        if let spot = findSnapOff(feetY: e.y, col: Int(e.x.rounded(.down)),
-                                  preferDir: preferDir) {
-            e.x = spot.x
-            e.y = spot.y
-            e.vy = 0
-            e.onGround = true
-        }
     }
 
     /// Player is stuck when both sides are walled at body level and there's
@@ -657,17 +668,18 @@ final class Game {
             return
         }
 
-        // guards inside -> crushed (remember any gold they carried so it can be
-        // released onto the freshly healed dirt instead of into the open hole)
+        // guards inside -> crushed (S1): they reappear at a random empty spot
+        // near the top. Remember any gold they carried so it can be released
+        // onto the freshly healed dirt instead of into the open hole.
         var crushedCarriers: [UUID] = []
-        var i = guards.count - 1
-        while i >= 0 {
-            let g = guards[i].e
+        for i in guards.indices {
+            var gCopy = guards[i] // copy out: respawn reads the guards array
+            let g = gCopy.e
             if overlapsCell(g.left, g.right, g.top, g.y, c: c, r: r) {
-                if guards[i].carriesGold { crushedCarriers.append(guards[i].id) }
-                guards.remove(at: i)
+                if gCopy.carriesGold { crushedCarriers.append(gCopy.id) }
+                respawnGuardNearTop(&gCopy)
+                guards[i] = gCopy
             }
-            i -= 1
         }
 
         // gold inside -> defer (retry shortly); carried gold is not in the world
@@ -700,116 +712,317 @@ final class Game {
     }
 
     // MARK: - Guards
+    //
+    // State machine (first match applies):
+    //   S1 Respawn      — crushed by refilling brick -> reappears near the top
+    //   S2 Trapped      — waits in the hole; the runner can walk across its head
+    //   S3 Climbing out — moves up one row, then sideways off the hole
+    //   S4 Falling      — an unsupported guard falls; landing in a dug hole traps
+    //   S5 Chasing      — otherwise it takes one step, chosen by C1/C2
+    // Step choice: C1 direct chase; C2 route ranking (reach the runner's row
+    // first, then end above him, then below); C3 ties -> down, up, left, right;
+    // C4 no memory (re-decided at every step); C5 blind spot (route finding
+    // ignores holes the runner has dug — the guard walks into them and is
+    // caught). M2: guards never move into each other. M4: speed scales down
+    // with the number of guards.
+
+    /// M4: the more guards on a level, the slower each one moves.
+    private func guardSpeed() -> Double {
+        return 2.6 * pow(0.8, Double(max(0, guards.count - 1)))
+    }
+
+    /// M2: does another guard's body currently occupy this cell?
+    private func otherGuardAt(_ c: Int, _ r: Int, excluding id: UUID) -> Bool {
+        for og in guards where og.id != id {
+            if Int(og.e.x.rounded(.down)) == c,
+               Int((og.e.y - 0.02).rounded(.down)) == r { return true }
+        }
+        return false
+    }
+
+    /// A standing surface at this cell: solid tile, ladder, or an entity filling it.
+    private func footingAt(_ c: Int, _ r: Int) -> Bool {
+        return solid(c, r) || climbable(c, r) || cellFilled(c, r)
+    }
 
     private func updateGuard(_ g: inout Guard, dt: Double) {
         var e = g.e
+        let speed = guardSpeed() // M4
+        let climbSpeed = speed * 0.85
+
+        // ---- S2/S3: trapped — wait in the hole, then climb out ----
         if e.trapped {
-            applyGravity(&e, dt: dt)
+            g.trappedTimer -= dt
+            if let tx = g.stepX, !g.stepClimbing {
+                // S3, second half: sliding sideways off the hole at rim level.
+                // This slide is a climb maneuver — it ignores gravity (the hole
+                // is right below) and finishes with the guard out of the hole,
+                // where normal physics takes over (lands or falls).
+                let dx = tx - e.x
+                let step = min(abs(dx), climbSpeed * dt)
+                e.x += dx > 0 ? step : -step
+                if abs(tx - e.x) < 0.02 {
+                    e.x = tx
+                    g.stepX = nil
+                    g.stepY = nil
+                    e.trapped = false
+                    e.climbing = false
+                    e.vy = 0
+                    e.onGround = false
+                }
+                g.e = e
+                return
+            }
+            if g.stepClimbing, let ty = g.stepY {
+                // S3, first half: rising one row out of the hole
+                e.y -= climbSpeed * dt
+                if e.y <= ty {
+                    e.y = ty
+                    g.stepY = nil
+                    g.stepClimbing = false
+                    if let sc = climbOutSide(col: Int(e.x.rounded(.down)),
+                                             row: Int((e.y - 0.02).rounded(.down)),
+                                             excluding: g.id) {
+                        g.stepX = Double(sc) + 0.5 // slide sideways out
+                    } else {
+                        e.climbing = false
+                        g.trappedTimer = 1.0 // both sides walled — wait, retry
+                    }
+                }
+                g.e = e
+                return
+            }
+            if g.trappedTimer <= 0 {
+                let col = Int(e.x.rounded(.down))
+                let row = Int((e.y - 0.02).rounded(.down))
+                if row > 0 && !solid(col, row - 1) {
+                    g.stepY = Double(row) // rise one row: feet to the rim
+                    g.stepClimbing = true
+                    e.climbing = true
+                    e.vy = 0
+                    e.onGround = false
+                } else {
+                    g.trappedTimer = 1.0
+                }
+            }
             g.e = e
             return
         }
 
-        let speed = 2.6
-        let col = Int(e.x.rounded(.down))
-        let feetRow = Int((e.y - 0.01).rounded(.down))
-
-        // Climbers chase the player up and down ladders.
-        if g.kind == .climber && !e.climbing {
-            let dy = player.y - e.y
-            let dx = abs(player.x - e.x)
-            if abs(dy) > 1.2 && dx < 7 {
-                if climbable(col, feetRow) || climbable(col, feetRow - 1) {
-                    e.climbing = true
+        // ---- S5 execution: move toward the current step target ----
+        if let tx = g.stepX, let ty = g.stepY {
+            if e.climbing {
+                // ladder move: one cell vertically
+                let dy = ty - e.y
+                let step = min(abs(dy), climbSpeed * dt)
+                e.y += dy > 0 ? step : -step
+                if abs(ty - e.y) < 0.02 {
+                    e.y = ty
+                    g.stepX = nil
+                    g.stepY = nil
+                    e.climbing = false // gravity settles it back onto footing
+                }
+            } else if e.onGround {
+                // ground move: horizontal at guard speed (M4)
+                let dx = tx - e.x
+                let step = min(abs(dx), speed * dt)
+                let nx = e.x + (dx > 0 ? step : -step)
+                if !rectBlocked(x: nx, yFeet: e.y) {
+                    e.x = nx
+                    if abs(dx) > 0.02 { e.facing = dx > 0 ? 1 : -1 }
                 } else {
-                    // step toward a nearby ladder column
-                    if climbable(col + 1, feetRow) || climbable(col + 1, feetRow - 1) { g.dir = 1 }
-                    else if climbable(col - 1, feetRow) || climbable(col - 1, feetRow - 1) { g.dir = -1 }
+                    g.stepX = nil // world changed underfoot — re-decide (C4)
+                    g.stepY = nil
+                }
+                if let cx = g.stepX, abs(cx - e.x) < 0.02 {
+                    g.stepX = nil
+                    g.stepY = nil
+                }
+                // A2: may drop carried gold while running — into empty space
+                // with footing below (its own cell qualifies)
+                if g.carriesGold && Double.random(in: 0..<1) < 0.10 * dt {
+                    tryDropGoldHere(&g, e)
                 }
             }
         }
 
+        // ---- S5 decision: idle and grounded -> choose the next step ----
+        if g.stepX == nil && g.stepY == nil && e.onGround && !e.climbing {
+            decideGuardStep(&g, &e)
+        }
+
+        // ---- S4: physics — a fall is straight down, with no steering ----
+        if !e.onGround && !e.climbing {
+            g.stepX = nil
+            g.stepY = nil
+        }
         if e.climbing {
-            if abs(player.y - e.y) <= 0.4 {
-                // level with the player: step off toward them — same rule as
-                // anywhere (Rule 3): into any open, non-wall space; if that space
-                // is unsupported the guard falls straight down from it. Both sides
-                // walled -> stay on the ladder and keep chasing.
-                let fcG = Int(e.x.rounded(.down))
-                var steppedX: Double? = nil
-                for dir in [g.dir, -g.dir] {
-                    let dc = fcG + (dir > 0 ? 1 : -1)
-                    if !rectBlocked(x: Double(dc) + 0.5, yFeet: e.y) {
-                        steppedX = Double(dc) + 0.5
-                        break
-                    }
-                }
-                if let nx = steppedX {
-                    e.climbing = false
-                    e.x = nx
-                    e.vy = 0
-                    e.onGround = false
-                }
-            } else {
-                _ = updateClimb(&e, dt: dt, speed: 2.4,
-                                wantUp: player.y < e.y - 0.4,
-                                wantDown: player.y > e.y + 0.4,
-                                sideDir: 0, preferDir: g.dir)
-            }
+            e.vy = 0
         } else {
-            // Patrol horizontally only while grounded — an airborne guard falls
-            // perfectly straight down (no momentum drift), same rule as the player.
-            if e.onGround {
-                let nextX = e.x + g.dir * speed * dt
-
-                // wall check (guards cannot step up)
-                var blocked = rectBlocked(x: nextX, yFeet: e.y)
-
-                // ledge / hole logic:
-                //  - floor missing ahead and it's a dug hole -> walk in and fall (trapped later)
-                //  - floor missing ahead otherwise -> real ledge, turn around
-                if !blocked {
-                    let aheadCol = g.dir > 0 ? Int((nextX + Entity.w / 2 + 0.05).rounded(.down))
-                                             : Int((nextX - Entity.w / 2 - 0.05).rounded(.down))
-                    let supportRow = Int(e.y.rounded(.down))
-                    // an entity filling the cell ahead counts as floor (walk over it)
-                    if !solid(aheadCol, supportRow) && !climbable(aheadCol, feetRow)
-                        && !cellFilled(aheadCol, supportRow) {
-                        let isHole = dug.contains(supportRow * cols + aheadCol)
-                            || (dug.contains((supportRow - 1) * cols + aheadCol) && solid(aheadCol, supportRow + 1))
-                        if !isHole {
-                            blocked = true
-                        }
-                    }
-                }
-
-                if blocked {
-                    g.dir *= -1
-                    e.facing = g.dir
-                } else {
-                    e.x = nextX
-                    e.facing = g.dir
-                }
-            }
-
             if applyGravity(&e, dt: dt) != nil {
-                // fell a real distance: trapped only when we landed inside a dug
-                // hole (a climber dropping off a ladder onto open floor is fine)
+                // fell a real distance: trapped when the body's own cell is a
+                // dug hole (a climber dropping off a ladder onto open floor is fine)
                 let bodyRow = Int((e.y - 0.5).rounded(.down))
                 let gc2 = Int(e.x.rounded(.down))
-                if dug.contains(bodyRow * cols + gc2) || dug.contains((bodyRow - 1) * cols + gc2) {
+                if dug.contains(bodyRow * cols + gc2) {
                     e.trapped = true
+                    g.trappedTimer = Self.trappedDelay
                     if g.carriesGold {
-                        // classic rule: a guard carrying gold drops it the moment
-                        // it drops into a hole — the piece lands in the cell
-                        // directly above their head, ready to be walked over
+                        // A3: on falling into a hole it leaves the gold just above
                         releaseCarriedGold(carrierID: g.id, aboveCol: gc2, aboveRow: bodyRow - 1)
                         g.carriesGold = false
                     }
                 }
             }
+
+            // Caught in the hole: a guard that falls into a player-dug hole is
+            // caught by it — it can never drop OUT of the bottom of a dug hole
+            // onto the ground below. The instant the falling body enters a dug
+            // cell it stops there, trapped — unless the cell below is also dug,
+            // in which case the holes are one connected shaft and the fall
+            // continues to the bottom of the shaft, caught the same way.
+            if !e.trapped && !e.climbing && e.onGround == false {
+                let bodyR = Int((e.y - 0.02).rounded(.down))
+                let gc3 = Int(e.x.rounded(.down))
+                if bodyR >= 0 && bodyR < rows && dug.contains(bodyR * cols + gc3) {
+                    let belowDug = (bodyR + 1) < rows && dug.contains((bodyR + 1) * cols + gc3)
+                    if !belowDug {
+                        e.y = Double(bodyR + 1) // rest at the bottom of the dug cell
+                        e.vy = 0
+                        e.onGround = true
+                        e.trapped = true
+                        g.trappedTimer = Self.trappedDelay
+                        if g.carriesGold {
+                            releaseCarriedGold(carrierID: g.id, aboveCol: gc3, aboveRow: bodyR - 1)
+                            g.carriesGold = false
+                        }
+                    }
+                }
+            }
         }
 
+        if !e.climbing { resolveBodyOverlap(&e, dt: dt) }
         g.e = e
+    }
+
+    /// S3 side choice: prefer the side toward the runner (C1), else either open
+    /// side (C3: left before right).
+    private func climbOutSide(col: Int, row: Int, excluding id: UUID) -> Int? {
+        let pCol = Int(player.x.rounded(.down))
+        var order: [Int] = [-1, 1]
+        if pCol > col { order = [1, -1] }
+        for dc in order {
+            let c2 = col + dc
+            if c2 >= 0 && c2 < cols && !solid(c2, row) && !otherGuardAt(c2, row, excluding: id) {
+                return c2
+            }
+        }
+        return nil
+    }
+
+    /// A2: drop the carried piece into the guard's own cell — allowed only when
+    /// that space is empty (no other piece there) with footing below (true by
+    /// definition while the guard stands).
+    private func tryDropGoldHere(_ g: inout Guard, _ e: Entity) {
+        guard let k = golds.firstIndex(where: { $0.carriedBy == g.id }) else { return }
+        let c = Int(e.x.rounded(.down))
+        let r = Int((e.y - 0.02).rounded(.down))
+        for j in golds.indices where j != k && !golds[j].collected && golds[j].carriedBy == nil
+            && golds[j].col == c && golds[j].row == r {
+            return // space not empty — the piece stays with the guard
+        }
+        golds[k].carriedBy = nil
+        golds[k].col = c
+        golds[k].row = r
+        golds[k].yOff = 0
+        golds[k].vy = 0
+        g.carriesGold = false
+    }
+
+    /// C1–C5: choose the guard's next single step.
+    private func decideGuardStep(_ g: inout Guard, _ e: inout Entity) {
+        let col = Int(e.x.rounded(.down))
+        let row = Int((e.y - 0.02).rounded(.down))
+        let pCol = Int(player.x.rounded(.down))
+        let pRow = Int((player.y - 0.02).rounded(.down))
+
+        // C1: direct chase — on the runner's row with continuous footing to him
+        if pRow == row {
+            let dirP = pCol > col ? 1 : (pCol < col ? -1 : 0)
+            if dirP != 0 {
+                var clear = !solid(col + dirP, row)
+                var c = col + dirP
+                while clear && c != pCol + dirP {
+                    if solid(c, row) || !footingAt(c, row + 1) { clear = false; break }
+                    c += dirP
+                }
+                if clear && !otherGuardAt(col + dirP, row, excluding: g.id) {
+                    g.stepX = Double(col + dirP) + 0.5
+                    g.stepY = e.y
+                    return
+                }
+            }
+        }
+
+        // C2: rate each reachable ladder or drop. Class 0 = ends on the
+        // runner's row (shortest horizontal distance wins); class 1 = ends
+        // above him, closest to his row; class 2 = ends below him. C3 ties:
+        // down, up, left, right. C5: dug holes are invisible to the ranking —
+        // a dug cell ahead is rated as ordinary footing.
+        struct Cand { let order: Int; let cls: Int; let dist: Double
+                      let x: Double; let y: Double; let climb: Bool }
+        var cands: [Cand] = []
+        func add(_ order: Int, _ outRow: Int, _ outCol: Int, _ climb: Bool) {
+            let cls: Int
+            let dist: Double
+            if outRow == pRow { cls = 0; dist = Double(abs(outCol - pCol)) }
+            else if outRow < pRow { cls = 1; dist = Double(pRow - outRow) }
+            else { cls = 2; dist = Double(outRow - pRow) }
+            cands.append(Cand(order: order, cls: cls, dist: dist,
+                              x: Double(outCol) + 0.5,
+                              y: e.y + Double(outRow - row), climb: climb))
+        }
+
+        // down: a ladder cell directly below the feet
+        let belowFeet = Int((e.y + 0.02).rounded(.down))
+        if belowFeet < rows && climbable(col, belowFeet)
+            && !otherGuardAt(col, row + 1, excluding: g.id) {
+            add(0, row + 1, col, true)
+        }
+        // up: a ladder at body or head level
+        if row - 1 >= 0 && (climbable(col, row - 1)
+                            || (row - 2 >= 0 && climbable(col, row - 2)))
+            && !otherGuardAt(col, row - 1, excluding: g.id) {
+            add(1, row - 1, col, true)
+        }
+        // left / right
+        for (order, dc) in [(2, -1), (3, 1)] {
+            let c2 = col + dc
+            guard c2 >= 0 && c2 < cols else { continue }
+            if solid(c2, row) { continue }                        // wall
+            if otherGuardAt(c2, row, excluding: g.id) { continue } // M2
+            if footingAt(c2, row + 1) {
+                add(order, row, c2, false)                         // walk
+            } else if dug.contains((row + 1) * cols + c2) {
+                add(order, row, c2, false)  // C5: rated as flat ground — the
+                // guard does not see the hole and is caught when it steps in
+            } else {
+                // a natural gap: a planned drop — fall in this column
+                var land = -1
+                for r in (row + 1)...(rows - 1) where footingAt(c2, r) { land = r; break }
+                if land >= 0 { add(order, land - 1, c2, false) }
+            }
+        }
+
+        guard let best = cands.min(by: { a, b in
+            if a.cls != b.cls { return a.cls < b.cls }
+            if a.dist != b.dist { return a.dist < b.dist }
+            return a.order < b.order
+        }) else { return } // nowhere to go — stand still
+
+        g.stepX = best.x
+        g.stepY = best.y
+        if best.climb { e.climbing = true }
     }
 
     // MARK: - Gold
@@ -817,10 +1030,11 @@ final class Game {
     private func updateGold(dt: Double) {
         for i in golds.indices where !golds[i].collected && golds[i].carriedBy == nil {
             var gld = golds[i]
-            // gold rests on solid/climbable tiles AND on an entity filling the
+            // gold rests on solid/climbable tiles, on a rope (the original
+            // levels place pieces on rope lines), AND on an entity filling the
             // cell below (e.g. released above a trapped guard's head)
             let supported = solid(gld.col, gld.row + 1) || climbable(gld.col, gld.row + 1)
-                || cellFilled(gld.col, gld.row + 1)
+                || cellFilled(gld.col, gld.row + 1) || barAt(gld.col, gld.row + 1)
             if !supported && gld.vy == 0 && gld.yOff == 0 {
                 gld.vy = 0.1 // start falling
             }
@@ -830,7 +1044,8 @@ final class Game {
                 // find the first solid row below the current bottom
                 var landRow = -1
                 for r in (gld.row + 1)...min(gld.row + 1 + Int(nyOff) + 2, rows - 1) {
-                    if solid(gld.col, r) || climbable(gld.col, r) || cellFilled(gld.col, r) {
+                    if solid(gld.col, r) || climbable(gld.col, r) || cellFilled(gld.col, r)
+                        || barAt(gld.col, r) {
                         landRow = r
                         break
                     }
@@ -901,16 +1116,68 @@ final class Game {
         }
     }
 
-    /// Drop the gold a guard was carrying back into the world in the cell
-    /// directly above (`aboveCol`, `aboveRow`) — the guard's own body cell —
-    /// at rest.
+    /// A3: on falling into a hole the guard leaves its gold in the cell
+    /// directly above. If that space isn't empty, the gold is lost — and no
+    /// longer required to finish the level.
     private func releaseCarriedGold(carrierID: UUID, aboveCol c: Int, aboveRow r: Int) {
         guard let k = golds.firstIndex(where: { $0.carriedBy == carrierID }) else { return }
+        var occupied = false
+        for (j, gld) in golds.enumerated() where j != k {
+            if !gld.collected && gld.carriedBy == nil && gld.col == c && gld.row == r {
+                occupied = true
+                break
+            }
+        }
         golds[k].carriedBy = nil
-        golds[k].col = max(0, min(c, cols - 1))
-        golds[k].row = max(0, min(r, rows - 1))
+        let spaceEmpty = c >= 0 && c < cols && r >= 0 && r < rows
+            && tile(c, r) == .empty && !occupied
+        if !spaceEmpty {
+            golds[k].collected = true // lost — removed from the world and no
+            totalCount = max(0, totalCount - 1) // longer required
+            return
+        }
+        golds[k].col = c
+        golds[k].row = r
         golds[k].yOff = 0
         golds[k].vy = 0
+    }
+
+    /// S1: a crushed guard reappears at a random empty spot near the top of
+    /// the screen — an empty cell with footing, clear of gold and other bodies.
+    private func respawnGuardNearTop(_ g: inout Guard) {
+        var spots: [(Int, Int)] = []
+        for rr in 0..<min(6, rows) {
+            for cc in 0..<cols {
+                guard tile(cc, rr) == .empty else { continue }
+                guard solid(cc, rr + 1) || climbable(cc, rr + 1) else { continue }
+                var taken = false
+                for gld in golds where !gld.collected && gld.carriedBy == nil
+                    && gld.col == cc && gld.row == rr { taken = true; break }
+                if !taken {
+                    for og in guards where og.id != g.id {
+                        if Int(og.e.x.rounded(.down)) == cc,
+                           Int((og.e.y - 0.02).rounded(.down)) == rr { taken = true; break }
+                    }
+                }
+                if !taken {
+                    if Int(player.x.rounded(.down)) == cc,
+                       Int((player.y - 0.02).rounded(.down)) == rr { taken = true }
+                }
+                if !taken { spots.append((cc, rr)) }
+            }
+        }
+        let spot = spots.randomElement()
+            ?? (Int(Double.random(in: 1..<Double(max(2, cols - 1)))), 0)
+        g.e = Entity(x: Double(spot.0) + 0.5, y: Double(spot.1) + 1)
+        g.e.vy = 0
+        g.e.onGround = false
+        g.e.climbing = false
+        g.e.trapped = false
+        g.e.fallStart = nil
+        g.trappedTimer = 0
+        g.stepX = nil
+        g.stepY = nil
+        g.stepClimbing = false
     }
 
     private func overlapsGold(pL: Double, pR: Double, pT: Double, pB: Double, gold: Gold) -> Bool {
@@ -931,8 +1198,12 @@ final class Game {
         }
     }
 
+    /// The campaign is the ten original levels; the levels after that are
+    /// headless-test fixtures and are never reached through play.
+    static let campaignLevels = 10
+
     func advanceLevel() {
-        if levelIndex + 1 >= levels.count {
+        if levelIndex + 1 >= Self.campaignLevels {
             state = .victory
         } else {
             loadLevel(levelIndex + 1)

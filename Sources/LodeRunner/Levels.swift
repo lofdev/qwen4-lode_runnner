@@ -12,9 +12,11 @@ import Foundation
 //   H  ladder    (vertical climb)
 //   *  gold
 //   E  exit location (appears once all gold is collected)
+//   X  exit on a ladder top (the ladder stays in place — climb to the
+//      very top of that ladder to escape)
 //   P  player start
-//   1  guard: walker (patrols, turns at walls & ledges, falls into notches you dig)
-//   2  guard: climber (chases you up and down ladders)
+//   1  guard (walkers and climbers share one chase AI — see Game.swift)
+//   2  guard: the same AI; kept for level-data compatibility
 //
 // Digging is diagonal-down only (U = down-left, O = down-right), which clears a
 // foot-level notch beside the player — it can never clear a body-level wall cell.
@@ -72,6 +74,222 @@ let levels: [LevelDef] = [
             "############################", // 15
         ]
     ),
+
+    // Levels 2-10 — cloned cell-for-cell from the original Apple II
+    // layouts (screen captures via filmote's Arduboy port). Transcribed
+    // programmatically from the level images and validated: every gold
+    // piece and every exit is reachable under the game's movement and
+    // digging rules.
+    // Level 2 — cloned cell-for-cell from the original Apple II layout (screen captures via filmote's Arduboy port): 8 gold, 3 guards; the exit sits at the top of the col-27 ladder (X) and materializes once every piece is collected.
+    LevelDef(
+        name: "LEVEL 2",
+        timeLimit: 120,
+        rows: [
+            "...*.......................X", // 0
+            "H#####H...........*........H", // 1
+            "H.....H....H#########H.*...H", // 2
+            "H.*.1.H....H.........H#####H", // 3
+            "H#####H....H.........H.....H", // 4
+            "H.....H||||H||||||..1H.....H", // 5
+            "H.....H....H.....H#########H", // 6
+            "H.....H....H..*..H.........H", // 7
+            "H...1.H.*..H#####H.........H", // 8
+            "###########H.........H###H##", // 9
+            "#####......H.........H...H..", // 10
+            "#*..#......H...||||||H...H.*", // 11
+            "########H#######.....H..####", // 12
+            "........H............H......", // 13
+            "........H...P........H......", // 14
+            "############################", // 15
+        ],
+    ),
+    // Level 3 — cloned cell-for-cell from the original Apple II layout (screen captures via filmote's Arduboy port): 7 gold, 3 guards; the exit sits at the top of the col-27 ladder (X) and materializes once every piece is collected.
+    LevelDef(
+        name: "LEVEL 3",
+        timeLimit: 120,
+        rows: [
+            "...........................X", // 0
+            "||||||||||....*............H", // 1
+            "H.*......H##########H......H", // 2
+            "#####H...H..........H#######", // 3
+            ".....H.1.H.....*....H.......", // 4
+            ".....H######H#####H##.......", // 5
+            "..*..H......H.....H..||.....", // 6
+            "####H#......H..1..H....||...", // 7
+            "....H....H######H##......||*", // 8
+            "....H||||H......H..1.......#", // 9
+            "....H.......H#########H.....", // 10
+            "....H.......H#########H.....", // 11
+            "###H##########...*...#####H#", // 12
+            "###H##########.H###H.#####H#", // 13
+            "...H......P....H###H...*..H.", // 14
+            "############################", // 15
+        ],
+    ),
+    // Level 4 — cloned cell-for-cell from the original Apple II layout (screen captures via filmote's Arduboy port): 14 gold, 3 guards; the exit sits at the top of the col-0 ladder (X) and materializes once every piece is collected.
+    LevelDef(
+        name: "LEVEL 4",
+        timeLimit: 120,
+        rows: [
+            "X...........................", // 0
+            "H|||||||||||................", // 1
+            "H.....H.....#.*.#.....H.....", // 2
+            "H.*..HHH..*.#####.*..HHH..*.", // 3
+            "H.HH..H..HH.......HH..H..HH.", // 4
+            "H.H.HHHHH.H.......H.HHHHH.H.", // 5
+            "H.H..*1*..H...H...H..*1*..H.", // 6
+            "H..H#####H...HHH...H#####H..", // 7
+            "H...HHHHH.HH..H..HH.HHHHH...", // 8
+            "H.........H.HHHHH.H.........", // 9
+            "H....*....H..*1*..H.....*...", // 10
+            "H######H...H#####H..H#######", // 11
+            "H......H....HHHHH...H.......", // 12
+            "H......H............H.......", // 13
+            "H......H.......*..P.H.......", // 14
+            "############################", // 15
+        ],
+    ),
+    // Level 5 — cloned cell-for-cell from the original Apple II layout (screen captures via filmote's Arduboy port): 7 gold, 4 guards; the exit sits at the top of the col-9 ladder (X) and materializes once every piece is collected.
+    LevelDef(
+        name: "LEVEL 5",
+        timeLimit: 120,
+        rows: [
+            ".........X..................", // 0
+            ".........H.......*......1...", // 1
+            "###......H......####H#######", // 2
+            "..##.....H.....##...H.......", // 3
+            "...##....H....##....H.......", // 4
+            "*1.###...H..*###....H...*...", // 5
+            "##H####..H..####H###H#######", // 6
+            "..H...##.H.##...H...........", // 7
+            "..H*1..##H##....H.....*.....", // 8
+            "H###H....H.....#H##H###.....", // 9
+            "H...H..............H........", // 10
+            "H...H....*.....1...H........", // 11
+            "H...H#######H######H#####H##", // 12
+            "H...........H............H..", // 13
+            "H...........H..P.........H..", // 14
+            "############################", // 15
+        ],
+    ),
+    // Level 6 — cloned cell-for-cell from the original Apple II layout (screen captures via filmote's Arduboy port): 16 gold, 5 guards; the exit sits at the top of the col-18 ladder (X) and materializes once every piece is collected.
+    LevelDef(
+        name: "LEVEL 6",
+        timeLimit: 120,
+        rows: [
+            "##################X#########", // 0
+            "#.*...............H#.1.*...#", // 1
+            "#####H####H...*...H#######H#", // 2
+            "#####H##############.###..H#", // 3
+            "#....H..*.1.....####.###..H#", // 4
+            "#H#########H########.###..H#", // 5
+            "#H...######H#####**#.###*.H#", // 6
+            "#H...######H##############H#", // 7
+            "#H...#....*H....*..1...*.#H#", // 8
+            "#H...###H#######H#######H#H#", // 9
+            "#H..*###H.......H#######H#H#", // 10
+            "#H####..H....P..H..##...H#H#", // 11
+            "#H####H#####H########**.H#H#", // 12
+            "#H####H#####H######*######H#", // 13
+            "#H1...H##*##H....*..1.....H#", // 14
+            "############################", // 15
+        ],
+    ),
+    // Level 7 — cloned cell-for-cell from the original Apple II layout (screen captures via filmote's Arduboy port): 8 gold, 4 guards; the exit sits at the top of the col-2 ladder (X) and materializes once every piece is collected.
+    LevelDef(
+        name: "LEVEL 7",
+        timeLimit: 120,
+        rows: [
+            "..X.........................", // 0
+            "..H.................||||||||", // 1
+            "..H..........1......H......H", // 2
+            "#####H#....#H###...1H....*.H", // 3
+            ".....H......H....###H#######", // 4
+            "..1..H...*..H.......H.......", // 5
+            "#####H####..H.......H.......", // 6
+            ".....H......H.......H.......", // 7
+            "..*..H...*..H.......H.......", // 8
+            "##H############H....H.####.H", // 9
+            "..H............H.*..H.####.H", // 10
+            "..H..*.........H||||H.#.*#.H", // 11
+            "#######H............H.#####H", // 12
+            ".......H............H......H", // 13
+            ".......H.P........*.H..1...H", // 14
+            "############################", // 15
+        ],
+    ),
+    // Level 8 — cloned cell-for-cell from the original Apple II layout (screen captures via filmote's Arduboy port): 7 gold, 6 guards; the exit sits at the top of the col-11 ladder (X) and materializes once every piece is collected.
+    LevelDef(
+        name: "LEVEL 8",
+        timeLimit: 120,
+        rows: [
+            "...........X....H...........", // 0
+            "...........H....H...........", // 1
+            "...*.1...H#H....H#H...1.*...", // 2
+            "H#####H||H#H....H#H||H#####H", // 3
+            "H#...#H...#H....H#...H#...#H", // 4
+            "H#...#H...#H....H#...H#...#H", // 5
+            "H#.*.#H...#H....H#...H#.*.#H", // 6
+            "H#####H...#H....H#...H#####H", // 7
+            "H#...#H...#H....H#...H#...#H", // 8
+            "H#...#H|||#H####H#|||H#...#H", // 9
+            "H#...#...H#H....H#H...#...#H", // 10
+            "H#1*.#...H#H..*1H#H...#.*1#H", // 11
+            "H#####...H########H...#####H", // 12
+            "H.....#..H........H..#.....H", // 13
+            "H......#1H....P...H.#......H", // 14
+            "############################", // 15
+        ],
+    ),
+    // Level 9 — cloned cell-for-cell from the original Apple II layout (screen captures via filmote's Arduboy port): 4 gold, 5 guards; the exit sits at the top of the col-0 ladder (X) and materializes once every piece is collected.
+    LevelDef(
+        name: "LEVEL 9",
+        timeLimit: 120,
+        rows: [
+            "X...........................", // 0
+            "H|||||||||||||||||||||||||||", // 1
+            "H#.1...#.............#.....#", // 2
+            "H.#####...............#####.", // 3
+            "H.#.###...............#*###.", // 4
+            "H.#####.1....1......1.#####.", // 5
+            "H.###.###################.#.", // 6
+            "H.#########.*##.*########H#.", // 7
+            "H.#######################H#.", // 8
+            "H.#######################H#.", // 9
+            "H.##########....#########H#.", // 10
+            "H.##########....#########H#.", // 11
+            "H.##########...*H########H#.", // 12
+            "H...........####H||||||||H..", // 13
+            "H..........####.............", // 14
+            "H......P..####......1.......", // 15
+        ],
+    ),
+    // Level 10 — cloned cell-for-cell from the original Apple II layout (screen captures via filmote's Arduboy port): 10 gold, 2 guards; the exit sits at the top of the col-25 ladder (X) and materializes once every piece is collected.
+    LevelDef(
+        name: "LEVEL 10",
+        timeLimit: 120,
+        rows: [
+            "..........*..............X..", // 0
+            "........H#######..*......H..", // 1
+            "....*...H......######....H..", // 2
+            "##########H.........*....H..", // 3
+            "..........H######H#####H##..", // 4
+            "1.........H......H.....H....", // 5
+            "##########H......H.1...H...*", // 6
+            "##########H#########...H####", // 7
+            "##########H............H....", // 8
+            "##########H.......*.|||H....", // 9
+            "##......##H.......##...H....", // 10
+            "##..**..##H.....*......H....", // 11
+            "###########H#######H...H....", // 12
+            "...........H.......########H", // 13
+            "....*....P.H...............H", // 14
+            "############################", // 15
+        ],
+    ),
+
+    // ---- Test fixtures (not part of the 10-level campaign; the
+    // headless simulation suite uses these controlled geometries) ----
     LevelDef(
         name: "MINE ENTRANCE",
         timeLimit: 90,
@@ -135,28 +353,6 @@ let levels: [LevelDef] = [
             "############################", // 12
             "############################", // 13
             "############################", // 14
-            "============================", // 15
-        ]
-    ),
-    LevelDef(
-        name: "TRAP MASTER",
-        timeLimit: 110,
-        rows: [
-            "                            ", // 0
-            "                            ", // 1
-            "                            ", // 2
-            "                            ", // 3
-            "                            ", // 4
-            "                            ", // 5
-            "                            ", // 6
-            "            **              ", // 7
-            "           ====H            ", // 8
-            "               H            ", // 9
-            "  P   * 1      H 1  2*  * E ", // 10 (exit + gold on the floor — no step-ups)
-            "#######################=====", // 11
-            "#######################=====", // 12
-            "#######################=====", // 13
-            "#######################=====", // 14
             "============================", // 15
         ]
     ),

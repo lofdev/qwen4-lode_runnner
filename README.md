@@ -67,7 +67,8 @@ Requires macOS 13+ with Apple Silicon / any Metal-capable GPU (Xcode 15+ toolcha
   (`Game.healDelay` in `Game.swift`). Consequences:
   - If the ground heals around **you** (you're standing in the hole), you lose a
     life and the level restarts from the beginning.
-  - A **trapped guard** inside a healing hole is crushed (removed from play).
+  - A **trapped guard** inside a healing hole is crushed — and reappears at a
+    random empty spot near the top of the screen (S1).
   - **Gold** sitting in a hole defers the heal until it's collected or falls out,
     so a level can never become unwinnable.
 - **Entities are atomic on cells.** A grounded entity *fills* exactly one grid cell
@@ -85,31 +86,48 @@ Requires macOS 13+ with Apple Silicon / any Metal-capable GPU (Xcode 15+ toolcha
   column — and digging never creates those — so a runner stuck in a dug notch is
   flagged TRAPPED on the HUD — press R to restart. Natural terrain notches and
   shafts (never dug) keep their normal escapes via ladders and bars.
+- **Guards hunt you, by the book.** Guards follow your movement rules (they can't
+  dig), never move into each other, and the more guards a level has, the slower
+  each one moves. Each guard takes one step at a time, re-deciding every step
+  (no memory): if it shares your row with continuous footing it walks straight at
+  you; otherwise it ranks each reachable ladder or drop — reaching your row first
+  (shortest horizontal distance), then ending above you, then below you — with
+  ties broken down, up, left, right. Route finding is blind to holes you have
+  dug: a guard plans across a fresh notch as if it were solid ground and is
+  caught when it steps in.
+- **Trapped guards wait, then climb out.** A guard that falls into a dug hole is
+  caught in it (it can never drop out the bottom onto the floor below) and waits
+  ~3.5 seconds (S2) — you can safely walk across its head. Then it rises one row
+  and slides sideways out over the rim (S3), unless the ground heals over it
+  first (S1).
 - **Guards carry gold.** A free guard that touches a gold piece picks it up and
-  carries it off (the piece vanishes from the board). Trap or crush that guard —
-  by letting the hole heal around them — and the gold drops in the cell directly
-  above them, where you can walk over and collect it. Levels are built so you
-  often have to bait guards into traps to free remote gold.
-- Guards can't be fought — but lure them into notches and they fall in and are
-  trapped (or eventually crushed by the healing ground).
-- Climber guards (the second guard type) chase you up and down ladders.
+  carries it off (the piece vanishes from the board), and may drop it later while
+  running. When a carrying guard falls into a hole it leaves the gold in the cell
+  directly above — where you can walk over and collect it. If that space isn't
+  empty, the gold is lost for good and no longer required to finish the level.
+  Levels are built so you often have to bait guards into traps to free remote gold.
+- Guards can't be fought — but lure them into notches and they fall in, drop any
+  gold, and are trapped until they climb out or the ground heals.
 - Standing in a hole when it heals is fatal, dug or natural.
 
 ## Levels
 
-1. **GALACTIC COMMANDO** — the classic Lode Runner opening screen, reproduced
-   cell-for-cell from the original layout: nine ladders, two horizontal ropes over
-   open shafts, six gold pieces, three guards; the exit materializes at the right
-   end of the upper platform once every piece is collected
-2. **MINE ENTRANCE** — flat dirt floor: walking, gold, and your first notch trap
-3. **THE DEEP SHAFT** — ladder shaft with gold at the bottom, shelf + exit on a
-   ladder, a horizontal rope strung over the shaft mouth (walk across), walker +
-   climber guards
-4. **GOLD RUN** — two shelves on ladders; floor gold and a floor-level exit
-5. **TRAP MASTER** — open dirt floor and three guards: a notch-trap playground,
-   plus a shelf, floor gold and a floor-level exit
-6. **FINAL HAUL** — everything at once: two shelves, a shaft with a rope strung over
-   its mouth, floor-level exit and gold, three guards
+The campaign is the first ten levels of the original Apple II game, cloned
+cell-for-cell (levels 2–10 were transcribed programmatically from screen captures
+and validated so every gold piece and exit is reachable under the game's movement
+and digging rules). Clearing level 10 wins the game.
+
+1. **GALACTIC COMMANDO** — the classic Lode Runner opening screen: nine ladders,
+   two horizontal ropes over open shafts, six gold pieces, three guards; the exit
+   materializes at the right end of the upper platform once every piece is collected
+2–10. **LEVEL 2 … LEVEL 10** — the original layouts: sealed vaults and brick
+   masses that must be dug into, rope bridges, ladder shafts, and guard packs.
+   Each level's exit sits at the top of a ladder that reaches the top row (the `X`
+   marker) and materializes once all of its gold is collected.
+
+Four extra maps after the campaign are **test fixtures** for the headless
+simulation suite (flat mine, deep shaft, gold run, final haul) — they are not
+reachable through play.
 
 ## Code layout
 
@@ -132,8 +150,10 @@ Levels are plain ASCII in `Levels.swift`, 28 columns × 16 rows:
 #  dirt (diggable; heals back after ~5s)   =  stone (indestructible)
 |  bar (horizontal only — hang & traverse) H  ladder (vertical climb;
                                            its top cell is walkable ground)
-*  gold          E  exit                   P  player start
-1  walker guard    2  climber guard
+*  gold          E  exit (on open ground)  X  exit on a ladder top
+                                           (the ladder stays; climb to the top)
+P  player start
+1  guard           2  guard (same AI; kept for level-data compatibility)
 ```
 
 Layout rules that keep a level playable:
